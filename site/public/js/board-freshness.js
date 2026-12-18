@@ -24,12 +24,14 @@
     }
   }
 
-  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  const fulfilledText = (n) => n ? `, ${n} fulfilled` : "";
+  // Counts as lib/format.ts num() prints them: "23,649".
+  const num = (n) => n.toLocaleString("en-US");
+  const plural = (n, word) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
+  const fulfilledText = (n) => n ? `, ${num(n)} fulfilled` : "";
 
   function updateRow(row, task) {
     const { active, slots, fulfilled, holders, state } = task;
-    const occupancy = slots === 0 ? `${active} leased, no slot limit` : `${active} of ${plural(slots, "slot")} leased`;
+    const occupancy = slots === 0 ? `${num(active)} leased, no slot limit` : `${num(active)} of ${plural(slots, "slot")} leased`;
     row.querySelector("[data-slots]").textContent = occupancy + fulfilledText(fulfilled);
     row.querySelector("[data-state-change]").textContent = state === row.dataset.group ? "" : ` · Now ${state.replaceAll("-", " ")}`;
 
@@ -72,20 +74,25 @@
     const local = overview ? new Map(JSON.parse(summary.dataset.localSlots)) :
       new Map(rows.filter((r) => r.hasAttribute("data-local-slots")).map((r) => [r.dataset.task, Number(r.dataset.localSlots)]));
     const ids = overview ? [...summary.dataset.liveTasks.split(" ").filter(Boolean), ...local.keys()] : rows.map((r) => r.dataset.task);
-    let active = 0, capacity = 0, fulfilled = 0;
+    // A task with 0 slots has no slot limit: its leases fill no slot and are named apart (as totalsText in
+    // src/lib/board.ts does for the built page).
+    let active = 0, unlimited = 0, capacity = 0, fulfilled = 0;
     for (const id of ids) {
       const task = tasks.get(id);
       if (!task && !local.has(id)) throw Error("Incomplete board snapshot");
-      active += task?.active ?? 0;
-      capacity += task?.slots ?? local.get(id);
+      const limit = task?.slots ?? local.get(id);
+      if (limit === 0) unlimited += task?.active ?? 0;
+      else active += task?.active ?? 0;
+      capacity += limit;
       fulfilled += task?.fulfilled ?? 0;
     }
     for (const row of rows) {
       const task = tasks.get(row.dataset.task);
       if (task) updateRow(row, task);
     }
-    summary.textContent = plural(ids.length, "task") + (ids.length ? ` · ${active} of ${plural(capacity, "slot")} leased` : "") +
-      (fulfilled ? ` · ${fulfilled} fulfilled` : "");
+    const occupancy = !ids.length ? "" : capacity === 0 ? ` · ${num(unlimited)} leased, no slot limit` :
+      ` · ${num(active)} of ${plural(capacity, "slot")} leased` + (unlimited ? ` · ${num(unlimited)} leased with no slot limit` : "");
+    summary.textContent = plural(ids.length, "task") + occupancy + (fulfilled ? ` · ${num(fulfilled)} fulfilled` : "");
     lastUpdate = at;
     const time = document.createElement("time");
     time.dateTime = new Date(at).toISOString();

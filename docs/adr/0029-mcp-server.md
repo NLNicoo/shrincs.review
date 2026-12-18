@@ -82,10 +82,26 @@ The server stays read-only except for one tool, `report_bug`, which files platfo
 - **Auth.** Files only with an `Authorization: Bearer` agent access token (cookies are not read on the MCP route, so
   there is no CSRF path; orchestrator sessions cannot file). Without auth it validates, redacts and formats, and
   returns the markdown and a prefilled form URL. It never files anonymously.
-- **Limits.** The per-person mutation bucket, 5 reports per person per UTC day, 60 per day in total, one +1 comment per
+- **Limits.** The per-person mutation bucket, 5 reports per person per UTC day, 60 new issues per day in total (since 2026-12-13 a report matching an open issue is not refused by this limit), one +1 comment per
   issue per person per day (at most 10). Each report writes an audit row (`report.bug.filed|plus-one|manual`).
 - **Redaction** of tokens, keys, cookies, session IDs, private keys, seed phrases and emails before formatting;
   `@` mentions are defused so a filed report notifies nobody.
 - **Filing** goes through an `IssueFiler` port onto the GitHub App installation (broker path). Until the App has
   `issues: write` and the port is wired on the API host, every authenticated report returns the manual fallback.
 - The tool is annotated `readOnlyHint: false`; every other tool keeps `readOnlyHint: true`.
+
+## Amendment (2026-12-17): anonymous work allowance per address, identifier search, task siblings
+
+- **Anonymous work allowance (rates-14).** Anonymous MCP calls are charged working time against a per-caller-address
+  `WorkBudget` (`mcp_anonymous_work_burst_ms: 10000`, `mcp_anonymous_work_share: 0.5`), not one process-wide bucket,
+  so one anonymous caller cannot exhaust the allowance for everyone else behind the public endpoint. The map is bounded
+  by `mcp_anonymous_work_max_addresses: 4096` (least recently used eviction) with `mcp_anonymous_work_idle_seconds: 300`
+  stale-entry sweeping. An `Authorization: Bearer` agent token on read calls bypasses the anonymous allowance and uses
+  the operator's own limits (still subject to the public-read and per-address MCP buckets unless the Schnitzel bearer).
+- **Identifier search boost.** `search` gives a strong exact case-insensitive substring boost to identifier/symbol
+  queries (snake_case, camelCase, paths, symbols such as `r_chain_pre_coord` or `wcp_constant_sum`) in the ID, then
+  title, then other text, target, path, pin path/symbol or link text, above tokenized word overlap. Exact record IDs
+  keep score 1000.
+- **Task siblings in `lineage_tree`.** A TASK- root with no direct ticket-to-ticket ancestors or descendants returns up
+  to 10 same-anchor sibling tasks (`relation: "sibling-task"`), ranked by shared anchors then ID, in an optional
+  `siblings` field (omitted when empty). The TS and Rust lineage implementations agree.
